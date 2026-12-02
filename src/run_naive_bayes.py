@@ -52,5 +52,5 @@ path = model.save(OUT / 'models' / 'naive_bayes.pkl')
 model = NaiveBayes.load(path)
 proba = model.predict_proba(mdlp.transform(test.drop(columns=['id']))[selected])[:, 1]
 pd.DataFrame({'id': test['id'], 'target': proba}).to_csv(OUT / 'submission_naive_bayes.csv', index=False)
-plot_feature_graph(X, y, OUT / 'naive_bayes_graph.png', selected)
+plot_feature_graph(mdlp.transform(X), y, OUT / 'naive_bayes_graph.png', selected)
 print(f'\nSaved {path}, the submission, and the graph to {OUT}')
