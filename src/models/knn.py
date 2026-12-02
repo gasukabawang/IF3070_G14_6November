@@ -1,8 +1,8 @@
-import pickle
-from pathlib import Path
 import numpy as np
 
-class KNN:
+from .base import BaseModel, to_float_matrix
+
+class KNN(BaseModel):
     def __init__(self, k=5, metric='euclidean', p=2, batch_size=64):
         if k < 1:
             raise ValueError('k must be >= 1')
@@ -17,7 +17,7 @@ class KNN:
         self.batch_size = int(batch_size)
 
     def fit(self, X, y): # X adalah fitur/input sampel, y adalah label dari sampel di X 
-        X_arr = np.asarray(X, dtype=np.float64)
+        X_arr = to_float_matrix(X)
         y_arr = np.asarray(y).ravel()
         if len(X_arr) != len(y_arr):
             raise ValueError('X and y must have the same number of samples')
@@ -41,7 +41,7 @@ class KNN:
         return np.power(np.sum(np.power(diff, self.p), axis=2), 1.0 / self.p)
 
     def kneighbors(self, X):
-        X_arr = np.asarray(X, dtype=np.float64)
+        X_arr = to_float_matrix(X)
         n = len(X_arr)
         dists = np.empty((n, self.k), dtype=np.float64)
         indices = np.empty((n, self.k), dtype=np.int64)
@@ -69,15 +69,3 @@ class KNN:
 
     def score(self, X, y):
         return float(np.mean(self.predict(X) == np.asarray(y).ravel()))
-
-    def save(self, filepath):
-        path = Path(filepath)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open('wb') as f:
-            pickle.dump(self, f)
-        return path
-
-    @classmethod
-    def load(cls, filepath):
-        with Path(filepath).open('rb') as f:
-            return pickle.load(f)
