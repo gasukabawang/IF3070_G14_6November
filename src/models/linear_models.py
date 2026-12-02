@@ -1,37 +1,11 @@
-"""Linear Regression trained with gradient descent.
-
-The model minimises
-
-    J(w, b) = (1 / 2m) * sum (h(x_i) - y_i)^2 + alpha * (l1_ratio * sum|w_j| + (1 - l1_ratio) / 2 * sum w_j^2)
-
-* penalty 'l2' uses l1_ratio = 0, 'l1' uses l1_ratio = 1 and 'none' sets alpha to 0.
-  The bias b is never regularised.
-
-Matching regularisation strength in scikit-learn (m = number of training rows):
-    Ridge(alpha=a)  ->  alpha = a / m
-    Lasso(alpha=a)  ->  alpha = a
-"""
 import numpy as np
 
 from .base import BaseModel, to_float_matrix
 
 
 class _GradientDescentModel(BaseModel):
-    """Gradient descent training loop. A subclass only defines the output
-    function h(z) and the data loss."""
-
     def __init__(self, penalty='none', alpha=0.0, l1_ratio=0.5, optimizer='gd', learning_rate=0.01,
                  n_epochs=1000, batch_size=None, tol=1e-7, random_state=42, record_history=False):
-        """
-        penalty : 'none', 'l1', 'l2' or 'elasticnet'.
-        alpha : regularisation strength. l1_ratio : L1 share for 'elasticnet'.
-        optimizer : 'gd' (gradient descent) or 'adam'.
-        batch_size : None = batch gradient descent, 1 = stochastic (one example per
-            update), anything in between = mini-batch.
-        n_epochs, tol : stop after n_epochs, or earlier when J changes by less than
-            tol (relative) between two epochs.
-        record_history : keep (b, w) after every update (used for the loss contour video).
-        """
         if penalty not in ('none', 'l1', 'l2', 'elasticnet'):
             raise ValueError("penalty must be 'none', 'l1', 'l2' or 'elasticnet'")
         if optimizer not in ('gd', 'adam'):
@@ -42,10 +16,10 @@ class _GradientDescentModel(BaseModel):
         self.optimizer = optimizer
         self.learning_rate = learning_rate
         self.n_epochs = n_epochs
-        self.batch_size = batch_size
-        self.tol = tol
+        self.batch_size = batch_size            # None = batch GD, 1 = stochastic, otherwise mini-batch
+        self.tol = tol                          # stop early when J changes by less than tol (relative)
         self.random_state = random_state
-        self.record_history = record_history
+        self.record_history = record_history    # keep (b, w) after every update
 
     def _output(self, z):
         raise NotImplementedError
@@ -54,19 +28,18 @@ class _GradientDescentModel(BaseModel):
         raise NotImplementedError
 
     def _penalty_weights(self):
-        """(alpha, l1_ratio) actually used for the chosen penalty."""
         if self.penalty == 'none':
             return 0.0, 0.0
         l1_ratio = {'l1': 1.0, 'l2': 0.0}.get(self.penalty, self.l1_ratio)
         return self.alpha, l1_ratio
 
     def objective(self, X, y, sample_weight=None):
-        """J(w, b) with the current weights."""
         X = to_float_matrix(X)
         y = np.asarray(y, dtype=float)
         sample_weight = np.ones(len(y)) if sample_weight is None else np.asarray(sample_weight, dtype=float)
         output = self._output(X @ self.coef_ + self.intercept_)
         alpha, l1_ratio = self._penalty_weights()
+        # J(w, b) = data loss + alpha * (l1_ratio * sum|w| + (1 - l1_ratio) / 2 * sum w^2), b is not penalised
         penalty = alpha * (l1_ratio * np.sum(np.abs(self.coef_)) + (1 - l1_ratio) / 2 * np.sum(self.coef_ ** 2))
         return self._data_loss(y, output, sample_weight) + penalty
 
@@ -148,14 +121,6 @@ class _GradientDescentModel(BaseModel):
 
 
 class LinearRegression(_GradientDescentModel):
-    """Linear Regression h(x) = w^T x + b with optional L1 (Lasso) or L2 (Ridge).
-
-    solver='gd' trains with gradient descent. solver='normal' solves the normal
-    equation (X^T X + m*alpha*I') theta = X^T y directly, where I' leaves the bias
-    out of the penalty; it is only a reference for 'none' and 'l2' because L1 has
-    no closed form. Standardise the features first.
-    """
-
     def __init__(self, penalty='none', alpha=0.0, solver='gd', optimizer='gd', learning_rate=0.01,
                  n_epochs=1000, batch_size=None, tol=1e-9, random_state=42, record_history=False):
         if penalty == 'elasticnet':
@@ -169,11 +134,13 @@ class LinearRegression(_GradientDescentModel):
         return z
 
     def _data_loss(self, y, output, sample_weight):
+        # (1 / 2m) * sum (h(x) - y)^2
         return float(np.sum(sample_weight * (output - y) ** 2) / (2 * sample_weight.sum()))
 
     def fit(self, X, y, sample_weight=None):
         if self.solver == 'gd':
             return super().fit(X, y, sample_weight)
+        # solver='normal': closed form, only used as a reference for 'none' and 'l2'
         if self.solver != 'normal':
             raise ValueError("solver must be 'gd' or 'normal'")
         if self.penalty == 'l1':
@@ -185,6 +152,7 @@ class LinearRegression(_GradientDescentModel):
         alpha, _ = self._penalty_weights()
         penalty = n_rows * alpha * np.eye(n_features + 1)
         penalty[0, 0] = 0.0                                # do not regularise the bias
+        # normal equation: (X^T X + m * alpha * I') theta = X^T y
         theta = np.linalg.solve(X1.T @ X1 + penalty, X1.T @ y)
         self.intercept_, self.coef_ = float(theta[0]), theta[1:]
         self.loss_history_ = [self.objective(X, y)]

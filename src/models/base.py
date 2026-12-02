@@ -1,4 +1,3 @@
-"""Helpers shared by all models: saving/loading and reading the input data."""
 import pickle
 from pathlib import Path
 
@@ -6,14 +5,11 @@ import numpy as np
 
 
 class BaseModel:
-    """Parent class of every model. A fitted model only holds NumPy arrays and
-    plain Python objects, so the whole object can be stored with pickle."""
-
     def save(self, path):
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, 'wb') as f:
-            pickle.dump(self, f)
+            pickle.dump(self, f)    # a fitted model only holds NumPy arrays, so pickle can store it
         return path
 
     @classmethod
@@ -26,9 +22,8 @@ class BaseModel:
 
 
 def to_float_matrix(X):
-    """Turn a DataFrame or array into a 2-D float array (missing values become NaN)."""
     if hasattr(X, 'to_numpy'):
-        X = X.to_numpy(dtype=float, na_value=np.nan)
+        X = X.to_numpy(dtype=float, na_value=np.nan)    # DataFrame -> array, missing values become NaN
     X = np.asarray(X, dtype=float)
     if X.ndim == 1:
         X = X.reshape(-1, 1)
