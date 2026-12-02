@@ -1,9 +1,9 @@
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression as SkLogisticRegression
+from sklearn.metrics import roc_auc_score
 from sklearn.preprocessing import StandardScaler as SkStandardScaler
 from sklearn.pipeline import make_pipeline as sk_make_pipeline
-
 
 class Step:
 
@@ -19,7 +19,6 @@ class Step:
     def __repr__(self):
         args = ', '.join(f'{k}={v!r}' for k, v in self.__dict__.items() if not k.endswith('_'))
         return f'{type(self).__name__}({args})'
-
 
 class Pipeline(Step):
 
@@ -364,3 +363,65 @@ class PCA(Step):
         Z = (np.asarray(X, dtype=float) - self.mean_) @ self.components_.T
         return pd.DataFrame(Z, columns=[f'PC{i + 1}' for i in range(Z.shape[1])],
                             index=getattr(X, 'index', None))
+
+class MDLPDiscretizer(Step):
+    # Supervised binning: split a numeric column where the information gain is highest (as in a
+    # decision tree), repeat on both halves, and stop once the gain is too small to be worth an
+    # extra bin under the Minimum Description Length rule.
+    def __init__(self, columns):
+        self.columns = columns
+
+    def fit(self, X, y=None):
+        y = np.asarray(y)
+        self.cuts_ = {}
+        for c in self.columns:
+            known = X[c].notna().to_numpy()
+            order = np.argsort(X[c].to_numpy(dtype=float)[known], kind='stable')
+            self.cuts_[c] = sorted(self._split(X[c].to_numpy(dtype=float)[known][order], y[known][order]))
+        return self
+
+    def _split(self, x, y):
+        best = None
+        for i in np.nonzero(x[1:] != x[:-1])[0] + 1:     # a cut can only sit between two different values
+            e = (i * _entropy(y[:i]) + (len(y) - i) * _entropy(y[i:])) / len(y)
+            if best is None or e < best[0]:
+                best = (e, i)
+        if best is None:
+            return []
+        e, i = best
+        k, k1, k2 = len(np.unique(y)), len(np.unique(y[:i])), len(np.unique(y[i:]))
+        gain = _entropy(y) - e
+        delta = np.log2(3 ** k - 2) - (k * _entropy(y) - k1 * _entropy(y[:i]) - k2 * _entropy(y[i:]))
+        if gain <= (np.log2(len(y) - 1) + delta) / len(y):
+            return []
+        return self._split(x[:i], y[:i]) + [(x[i - 1] + x[i]) / 2] + self._split(x[i:], y[i:])
+
+    def transform(self, X):
+        X = X.copy()
+        for c, cuts in self.cuts_.items():
+            bins = np.searchsorted(cuts, X[c].to_numpy(dtype=float), side='right').astype(float)
+            bins[X[c].isna().to_numpy()] = np.nan
+            X[c] = bins
+        return X
+
+def _entropy(y):
+    p = np.bincount(y) / len(y)
+    p = p[p > 0]
+    return -np.sum(p * np.log2(p))
+
+def forward_select(model_class, X_tr, y_tr, X_va, y_va, min_gain=0.001):
+    # Naive Bayes counts two similar attributes as two separate pieces of evidence, so adding
+    # every attribute makes it overconfident. Greedy forward selection keeps only the ones that
+    # help, and stops once the validation AUC improves by less than min_gain.
+    selected, best = [], 0.0
+    while True:
+        scores = {}
+        for c in X_tr.columns.difference(selected):
+            model = model_class().fit(X_tr[selected + [c]], y_tr)
+            scores[c] = roc_auc_score(y_va, model.predict_proba(X_va[selected + [c]])[:, 1])
+        c = max(scores, key=scores.get)
+        if scores[c] - best < min_gain:
+            return selected
+        selected.append(c)
+        best = scores[c]
+        print(f'  + {c:30s} auc {best:.4f}')
