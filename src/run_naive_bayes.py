@@ -1,76 +1,56 @@
 from pathlib import Path
 import numpy as np
 import pandas as pd
+from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
+from sklearn.model_selection import train_test_split
+from sklearn.naive_bayes import CategoricalNB
 from src import preprocessing as pp
 from src.models.naive_bayes import NaiveBayes
+from src.visualization import plot_feature_graph
 
 DATA = Path('data/classification')
 OUT = Path('output/classification')
 SEED = 42
-TRAIN_FRAC = 0.8
-MAX_CATEGORIES = 10    # NaiveBayes treats columns with at most this many distinct values as categorical
 
-def continuous_columns(X):
-    # the columns NaiveBayes models as Gaussian
-    return [c for c in X.columns if X[c].nunique() > MAX_CATEGORIES]
+def report(y, proba):
+    return {'accuracy': accuracy_score(y, proba >= 0.5), 'f1': f1_score(y, proba >= 0.5),
+            'roc_auc': roc_auc_score(y, proba)}
 
-def build_steps(X, variant):
-    cont = continuous_columns(X)
-    if variant == 'baseline':
-        return []
-    if variant == 'log1p':
-        # discrete columns are counted per category, so a log transform changes nothing there
-        return [('log', pp.Log1pTransform(columns='auto', exclude=[c for c in X.columns if c not in cont]))]
-    if variant == 'binning':
-        # many features pile up at 0 and are far from Gaussian, so bin numbers are counted as categories instead
-        return [('bin', pp.QuantileBinner(columns=cont, n_bins=10, output='ordinal'))]
-    if variant == 'log1p+binning':
-        return build_steps(X, 'log1p') + build_steps(X, 'binning')
-    raise ValueError(variant)
-
-def evaluate(y_true, y_pred):
-    tp = np.sum((y_pred == 1) & (y_true == 1))
-    fp = np.sum((y_pred == 1) & (y_true == 0))
-    fn = np.sum((y_pred == 0) & (y_true == 1))
-    tn = np.sum((y_pred == 0) & (y_true == 0))
-    prec = tp / (tp + fp) if tp + fp else 0.0
-    rec = tp / (tp + fn) if tp + fn else 0.0
-    f1 = 2 * prec * rec / (prec + rec) if prec + rec else 0.0
-    return {'accuracy': (tp + tn) / len(y_true), 'precision': prec, 'recall': rec, 'f1': f1,
-            'cm': np.array([[tn, fp], [fn, tp]])}
-
-def fit_predict(X_tr, y_tr, X_te, variant):
-    pipe = pp.Pipeline(build_steps(X_tr, variant))
-    X_tr = pipe.fit_transform(X_tr, y_tr)
-    X_te = pipe.transform(X_te)
-    model = NaiveBayes(max_categories=MAX_CATEGORIES).fit(X_tr, y_tr)
-    return model, X_te
-
-train = pd.read_csv(DATA / 'train.csv')
-test = pd.read_csv(DATA / 'test.csv')
+train = pd.read_csv(DATA / 'train.csv', dtype={'id': str})
+test = pd.read_csv(DATA / 'test.csv', dtype={'id': str})
 X = train.drop(columns=['id', 'target'])
 y = train['target'].to_numpy()
+continuous = [c for c in X.columns if X[c].nunique() > 10]
 
-idx = np.random.default_rng(SEED).permutation(len(X))
-cut = int(TRAIN_FRAC * len(X))
-tr, va = idx[:cut], idx[cut:]
+X_tr, X_va, y_tr, y_va = train_test_split(X, y, test_size=0.2, stratify=y, random_state=SEED)
+mdlp = pp.MDLPDiscretizer(continuous).fit(X_tr, y_tr)
+X_tr_bin, X_va_bin = mdlp.transform(X_tr), mdlp.transform(X_va)
+
+# the selection uses a split of the training part only, so the validation score stays honest
+X_fit, X_sel, y_fit, y_sel = train_test_split(X_tr_bin, y_tr, test_size=0.25, stratify=y_tr, random_state=SEED)
+print('Forward selection:')
+selected = pp.forward_select(NaiveBayes, X_fit, y_fit, X_sel, y_sel)
 
 results = {}
-for variant in ['baseline', 'log1p', 'binning', 'log1p+binning']:
-    model, X_va = fit_predict(X.iloc[tr], y[tr], X.iloc[va], variant)
-    results[variant] = evaluate(y[va], model.predict(X_va))
+model = NaiveBayes().fit(X_tr, y_tr)
+results['NaiveBayes (raw values)'] = report(y_va, model.predict_proba(X_va)[:, 1])
+model = NaiveBayes().fit(X_tr_bin, y_tr)
+results['NaiveBayes + MDLP'] = report(y_va, model.predict_proba(X_va_bin)[:, 1])
+model = NaiveBayes().fit(X_tr_bin[selected], y_tr)
+results['NaiveBayes + MDLP + selection'] = report(y_va, model.predict_proba(X_va_bin[selected])[:, 1])
 
-table = pd.DataFrame({v: {k: m for k, m in r.items() if k != 'cm'} for v, r in results.items()}).T
-print(table.round(4).to_string())
+# CategoricalNB needs codes 0, 1, 2, ...; missing values get a code of their own
+codes = pd.concat([X_tr_bin[selected], X_va_bin[selected]]).fillna(-999).apply(lambda s: s.rank(method='dense') - 1).astype(int)
+sk = CategoricalNB(min_categories=codes.max().to_numpy() + 1).fit(codes.iloc[:len(X_tr)], y_tr)
+results['sklearn CategoricalNB (same attributes)'] = report(y_va, sk.predict_proba(codes.iloc[len(X_tr):])[:, 1])
+print(f'\nValidation ({len(y_va)} rows), {len(selected)} of {X.shape[1]} attributes selected:')
+print(pd.DataFrame(results).T.round(4).to_string())
 
-best = table['f1'].idxmax()
-print(f'\nBest: {best}')
-print('Confusion matrix (rows = actual, columns = predicted):')
-print(pd.DataFrame(results[best]['cm'], index=['actual 0', 'actual 1'], columns=['pred 0', 'pred 1']))
-
-model, X_test = fit_predict(X, y, test.drop(columns=['id']), best)
-proba = model.predict_proba(X_test)[:, list(model.classes_).index(1)]
-OUT.mkdir(parents=True, exist_ok=True)
-path = OUT / 'submission_naive_bayes.csv'
-pd.DataFrame({'id': test['id'], 'target': proba}).to_csv(path, index=False)
-print(f'\nSubmission saved to {path}')
+mdlp = pp.MDLPDiscretizer(continuous).fit(X, y)
+model = NaiveBayes().fit(mdlp.transform(X)[selected], y)
+path = model.save(OUT / 'models' / 'naive_bayes.pkl')
+model = NaiveBayes.load(path)
+proba = model.predict_proba(mdlp.transform(test.drop(columns=['id']))[selected])[:, 1]
+pd.DataFrame({'id': test['id'], 'target': proba}).to_csv(OUT / 'submission_naive_bayes.csv', index=False)
+plot_feature_graph(X, y, OUT / 'naive_bayes_graph.png', selected)
+print(f'\nSaved {path}, the submission, and the graph to {OUT}')
