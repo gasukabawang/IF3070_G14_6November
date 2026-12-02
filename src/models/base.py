@@ -2,6 +2,11 @@ import pickle
 import numpy as np
 from pathlib import Path
 
+from pathlib import Path
+
+import numpy as np
+
+
 class BaseModel:
     def save(self, path):
         path = Path(path)
@@ -21,6 +26,10 @@ class BaseModel:
 def to_float_matrix(X):
     if hasattr(X, 'to_numpy'):
         X = X.to_numpy(dtype=float, na_value=np.nan)
+
+def to_float_matrix(X):
+    if hasattr(X, 'to_numpy'):
+        X = X.to_numpy(dtype=float, na_value=np.nan)    # DataFrame -> array, missing values become NaN
     X = np.asarray(X, dtype=float)
     if X.ndim == 1:
         X = X.reshape(-1, 1)
