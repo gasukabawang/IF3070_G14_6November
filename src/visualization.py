@@ -2,6 +2,7 @@ import matplotlib.pyplot as plt
 import networkx as nx
 import numpy as np
 import pandas as pd
+from matplotlib.patches import FancyBboxPatch
 
 PALETTE = {'legit': '#4C72B0', 'phish': '#DD8452', 'accent': '#55A868', 'grey': '#8C8C8C'}
 STRONG_CORR = 0.5    # attribute pairs at least this correlated are drawn as dependent
@@ -50,3 +51,59 @@ def plot_feature_graph(X, y, path, selected):
     fig.savefig(path, dpi=150)
     plt.close(fig)
 PALETTE = {'legit': '#4C72B0', 'phish': '#DD8452', 'accent': '#55A868', 'grey': '#8C8C8C'}
+
+
+def _tree_layout(tree, top_n):
+    # the bottom boxes get x = 0, 1, 2, ... from left to right,
+    # and an inner node sits above the middle of its children
+    boxes, edges = [], []
+    next_x = [0]
+
+    def place(node, depth):
+        if node.is_leaf or depth == top_n:
+            x = next_x[0]
+            next_x[0] += 1
+        else:
+            children_x = [place(child, depth + 1) for child in node.children]
+            x = float(np.mean(children_x))
+            _, labels = tree.split_description(node)
+            for child_x, label in zip(children_x, labels):
+                edges.append((x, child_x, depth, label))
+        boxes.append((node, depth, x))
+        return x
+
+    place(tree.root_, 0)
+    return boxes, edges, next_x[0]
+
+
+def plot_tree(tree, top_n=3, ax=None, fontsize=8, class_names=('legitimate', 'phishing')):
+    """Draw a fitted classification tree with sample counts and class probabilities."""
+    boxes, edges, width = _tree_layout(tree, top_n)
+    if ax is None:
+        _, ax = plt.subplots(figsize=(max(8, 2.1 * width), 2.2 * (top_n + 1)))
+    colours = plt.get_cmap('coolwarm')
+
+    for parent_x, child_x, depth, label in edges:
+        ax.plot([parent_x, child_x], [-depth - 0.3, -depth - 0.7], color='black', lw=0.7)
+        ax.text((parent_x + child_x) / 2, -depth - 0.5, label, fontsize=fontsize - 1,
+                ha='center', va='center', bbox=dict(fc='white', ec='none', pad=0.5))
+
+    for node, depth, x in boxes:
+        p = tree.leaf_probability(node)
+        n = node.class_counts.sum()
+        if node.is_leaf or depth == top_n:
+            text = f'{class_names[int(np.argmax(p))]}\nn={n:.0f}\np1={p[-1]:.2f}'
+            if not node.is_leaf:
+                text += '\n...'
+        else:
+            test, _ = tree.split_description(node)
+            text = f'{test}\nn={n:.0f}  p1={p[-1]:.2f}'
+        ax.add_patch(FancyBboxPatch((x - 0.45, -depth - 0.3), 0.9, 0.6, boxstyle='round,pad=0.02',
+                                    fc=colours(p[-1]), ec='black', alpha=0.85, lw=0.6))
+        ax.text(x, -depth, text, ha='center', va='center', fontsize=fontsize)
+
+    ax.set_xlim(-0.6, width - 0.4)
+    ax.set_ylim(-top_n - 0.5, 0.5)
+    ax.axis('off')
+    ax.set_title(f'{tree.algorithm_name} decision tree, top {top_n} levels (full tree: {tree.n_nodes_} nodes, depth {tree.depth_})')
+    return ax
