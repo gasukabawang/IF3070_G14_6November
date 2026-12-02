@@ -1,7 +1,4 @@
 import pickle
-import numpy as np
-from pathlib import Path
-
 from pathlib import Path
 
 import numpy as np
@@ -12,7 +9,7 @@ class BaseModel:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, 'wb') as f:
-            pickle.dump(self, f)    # a fitted model only holds NumPy arrays, so pickle can store it
+            pickle.dump(self, f)
         return path
 
     @classmethod
@@ -23,13 +20,10 @@ class BaseModel:
             raise TypeError(f'{path} contains a {type(model).__name__}, not a {cls.__name__}')
         return model
 
-def to_float_matrix(X):
-    if hasattr(X, 'to_numpy'):
-        X = X.to_numpy(dtype=float, na_value=np.nan)
 
 def to_float_matrix(X):
     if hasattr(X, 'to_numpy'):
-        X = X.to_numpy(dtype=float, na_value=np.nan)    # DataFrame -> array, missing values become NaN
+        X = X.to_numpy(dtype=float, na_value=np.nan)
     X = np.asarray(X, dtype=float)
     if X.ndim == 1:
         X = X.reshape(-1, 1)
