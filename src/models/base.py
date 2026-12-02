@@ -28,3 +28,8 @@ def to_float_matrix(X):
     if X.ndim == 1:
         X = X.reshape(-1, 1)
     return X
+
+def split_columns(X, names=None):
+    # one array per column plus its missing mask, so each column can be handled on its own
+    names = list(X.columns) if names is None else list(names)
+    return names, [X[n].to_numpy() for n in names], [X[n].isna().to_numpy() for n in names]
