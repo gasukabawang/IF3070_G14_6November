@@ -8,6 +8,3 @@ __pycache__/
 data/**/*
 !data/**/
 !data/**/.gitkeep
-output/**/*
-!output/**/
-!output/**/.gitkeep

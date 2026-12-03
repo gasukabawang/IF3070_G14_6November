@@ -5,11 +5,13 @@ from .base import BaseModel, to_float_matrix
 
 class LinearRegression(BaseModel):
     def __init__(self, penalty='none', alpha=0.0, solver='gd', learning_rate=0.01,
-                 n_epochs=1000, batch_size=None, tol=1e-9, random_state=42):
+                 n_epochs=1000, batch_size=None, tol=1e-9, random_state=42, l1_step='proximal'):
         if penalty not in ('none', 'l1', 'l2'):
             raise ValueError("penalty must be 'none', 'l1' or 'l2'")
         if solver not in ('gd', 'normal'):
             raise ValueError("solver must be 'gd' or 'normal'")
+        if l1_step not in ('proximal', 'subgradient'):
+            raise ValueError("l1_step must be 'proximal' or 'subgradient'")
         self.penalty = penalty
         self.alpha = alpha
         self.solver = solver                    # 'normal' = closed form, only a reference for 'none' and 'l2'
@@ -18,6 +20,7 @@ class LinearRegression(BaseModel):
         self.batch_size = batch_size            # None = batch GD, 1 = stochastic, otherwise mini-batch
         self.tol = tol                          # stop early when J changes by less than tol (relative)
         self.random_state = random_state
+        self.l1_step = l1_step                  # 'proximal' = soft-thresholding, 'subgradient' = plain GD step on |w|
 
     def _alpha(self):
         return 0.0 if self.penalty == 'none' else self.alpha
@@ -66,10 +69,13 @@ class LinearRegression(BaseModel):
                 grad_b = error.sum() / len(batch)
                 if self.penalty == 'l2':
                     grad_w = grad_w + alpha * weights
+                elif self.penalty == 'l1' and self.l1_step == 'subgradient':
+                    # subgradient of alpha * |w|: alpha * sign(w), with sign(0) = 0
+                    grad_w = grad_w + alpha * np.sign(weights)
 
                 weights = weights - lr * grad_w
                 bias = bias - lr * grad_b
-                if self.penalty == 'l1' and alpha > 0:
+                if self.penalty == 'l1' and self.l1_step == 'proximal' and alpha > 0:
                     # L1 with soft-thresholding (proximal gradient / ISTA): every weight
                     # moves lr * alpha towards zero and stops at zero.
                     # Source: N. Parikh and S. Boyd, "Proximal Algorithms", 2014, Section 6.5.

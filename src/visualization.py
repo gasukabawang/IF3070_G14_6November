@@ -50,7 +50,6 @@ def plot_feature_graph(X, y, path, selected):
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
-PALETTE = {'legit': '#4C72B0', 'phish': '#DD8452', 'accent': '#55A868', 'grey': '#8C8C8C'}
 
 
 def _tree_layout(tree, top_n):
