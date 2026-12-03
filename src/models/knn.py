@@ -17,9 +17,11 @@ class KNN(BaseModel):
         self.metric = metric
         self.p = float(p)
         self.batch_size = int(batch_size)
-        self.weights = weights    # 'uniform' = every neighbour has one vote, 'distance' = vote 1 / distance
+        self.weights = weights 
+        # if weight = 'uniform', then every neighbour has one vote
+        # if weight = 'distance', then weight = 1 / distance
 
-    def fit(self, X, y): # X adalah fitur/input sampel, y adalah label dari sampel di X 
+    def fit(self, X, y): # X = input features, y = target labels
         X_arr = to_float_matrix(X)
         y_arr = np.asarray(y).ravel()
         if len(X_arr) != len(y_arr):
@@ -63,12 +65,9 @@ class KNN(BaseModel):
         dists, indices = self.kneighbors(X)
         neighbor_y = self._y_idx_[indices]
         probs = np.zeros((len(indices), len(self.classes_)), dtype=np.float64)
-        # weighted vote, a closer neighbour counts more (weight 1 / distance). A query with a
-        # neighbour at distance 0 only counts those neighbours, so there is no division by zero.
-        # Sources: S. A. Dudani, "The Distance-Weighted k-Nearest-Neighbor Rule", IEEE Transactions on
-        # Systems, Man, and Cybernetics, SMC-6(4), 1976, pp. 325-327 (the distance-weighted vote);
-        # P. Cunningham and S. J. Delany, "k-Nearest Neighbour Classifiers: 2nd Edition",
-        # arXiv:2004.04523, 2020 (the 1 / distance weight, also used by scikit-learn weights='distance').
+        # if weights = 'distance', closer neighbours get a bigger vote (weight = 1 / distance)
+        # if a neighbour is at distance 0 (the exact same data point), only that neighbour is counted, so we never divide by zero
+        # at the end, we divide by the total so each row of probabilities adds up to 1
         if self.weights == 'distance':
             exact = dists == 0
             with np.errstate(divide='ignore'):
