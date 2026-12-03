@@ -30,7 +30,6 @@ The models in `src/models/` only use NumPy for their computations. `scikit-learn
 │   │   └── metrics.py             # MAE, MSE, RMSE, R²
 │   ├── preprocessing.py           # preparation steps with fit/transform, and Pipeline
 │   ├── visualization.py           # tree plot (top-N levels) and Naive Bayes graph
-│   ├── run_naive_bayes.py         # Naive Bayes only, as a script
 │   ├── notebook_klasifikasi.ipynb # classification notebook
 │   └── notebook_regresi.ipynb     # regression notebook
 ├── requirements.txt
@@ -63,8 +62,6 @@ Each notebook finds the repository root (the folder with this README), adds `src
 | Regression submission | `output/regression/submission_regression.csv` |
 | Saved models | `output/classification/models/`, `output/regression/models/` |
 | CART tree (top 3 levels), Naive Bayes graph | `output/classification/cart_tree_top3.png`, `naive_bayes_graph.png` |
-
-`src/run_naive_bayes.py` runs only the Naive Bayes part from the repository root: `python -m src.run_naive_bayes`.
 
 ## Team
 
