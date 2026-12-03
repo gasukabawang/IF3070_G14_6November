@@ -1,40 +1,74 @@
 # IF3070 G14 - 6 November
 
-This repository contains the team's classification and regression notebooks and
-shared preprocessing code.
+Tugas Besar 2 IF3070 Dasar Inteligensi Artifisial 2026/2027: supervised learning on two Kaggle tasks.
+
+| Task | Data | Target | Kaggle metric | Models (from scratch) |
+|---|---|---|---|---|
+| Classification | Phishing websites (URL structure, page content, external services) | `target`: 1 = phishing, 0 = legitimate | ROC AUC | K-Nearest Neighbors, Decision Tree (CART), Naive Bayes |
+| Regression | Football players (profile, technical and goalkeeper attributes) | `target`: overall rating | RMSE | Linear Regression (gradient descent, L1 and L2) |
+
+The models in `src/models/` only use NumPy for their computations. `scikit-learn` is used for the train/validation split, cross-validation folds, metrics, and the comparison with the from-scratch models.
 
 ## Repository structure
 
 ```text
 .
 ├── data/
-│   ├── classification/       # Add train.csv and test.csv here
-│   └── regression/           # Add train.csv and test.csv here
-├── docs/                     # Project documentation
-├── notebooks/
-│   ├── classification/
-│   │   └── notebook_klasifikasi.ipynb
-│   └── regression/
-│       └── notebook_regresi.ipynb
+│   ├── classification/            # train.csv, test.csv, sample_submission.csv (not in Git)
+│   └── regression/                # train.csv, test.csv, sample_submission.csv (not in Git)
+├── docs/                          # report (PDF)
 ├── output/
-│   ├── classification/       # Classification results and saved models
-│   └── regression/           # Regression results and saved models
-└── src/
-    ├── models/               # Model implementations
-    └── preprocessing.py      # Shared data preprocessing
+│   ├── classification/            # submissions, saved models, tree and Naive Bayes graph images
+│   └── regression/                # submission and saved models
+├── src/
+│   ├── models/
+│   │   ├── base.py                # BaseModel: save() and load() with pickle
+│   │   ├── knn.py                 # KNN (Euclidean, Manhattan, Minkowski; uniform or distance-weighted vote)
+│   │   ├── dtl_cart.py            # CART decision tree (numeric, categorical, missing values)
+│   │   ├── naive_bayes.py         # Naive Bayes (categorical counts with Laplace smoothing, Gaussian)
+│   │   ├── linear_regression.py   # Linear Regression (batch / mini-batch GD, L1 with soft-thresholding, L2, normal equation)
+│   │   └── metrics.py             # MAE, MSE, RMSE, R²
+│   ├── preprocessing.py           # preparation steps with fit/transform, and Pipeline
+│   ├── visualization.py           # tree plot (top-N levels) and Naive Bayes graph
+│   ├── notebook_klasifikasi.ipynb # classification notebook
+│   └── notebook_regresi.ipynb     # regression notebook
+├── requirements.txt
+└── README.md
 ```
 
-## Data
+## Setup
 
-Place each task's `train.csv` and `test.csv` in its matching `data/`
-subdirectory. Dataset files are not included in this repository.
+1. Use Python 3.10 or newer and install the packages:
 
-## Notebooks
+   ```bash
+   pip install -r requirements.txt
+   ```
 
-Open the notebooks under `notebooks/`. They read datasets from `data/` and
-write generated artifacts to the matching `output/` directory. Empty input and
-output folders are kept in Git with `.gitkeep` files; dataset files and
-generated results should not be committed.
+2. Download the data of both Kaggle competitions and put `train.csv`, `test.csv`, and `sample_submission.csv` in `data/classification/` and `data/regression/`.
 
-The notebooks are still in progress. Their custom model and visualization
-modules need to be added before all notebook sections can run end to end.
+## Run
+
+Open the notebooks in Jupyter or VS Code and run all cells from top to bottom:
+
+- `src/notebook_klasifikasi.ipynb`
+- `src/notebook_regresi.ipynb`
+
+Each notebook finds the repository root (the folder with this README), adds `src/` to the import path, reads `data/`, and writes to `output/`. Every random step uses seed 42, so a new run gives the same submission files.
+
+| Output | File |
+|---|---|
+| Classification submission (model with the highest validation ROC AUC) | `output/classification/submission_classification.csv` |
+| Classification submission per model | `output/classification/submission_knn.csv`, `submission_cart.csv`, `submission_naive_bayes.csv` |
+| Regression submission | `output/regression/submission_regression.csv` |
+| Saved models | `output/classification/models/`, `output/regression/models/` |
+| CART tree (top 3 levels), Naive Bayes graph | `output/classification/cart_tree_top3.png`, `naive_bayes_graph.png` |
+
+## Team
+
+| Name | NIM | Tasks |
+|---|---|---|
+| Salma Az Zahra | 18224015 | |
+| Ahmad Aditya Ar Rasyid | 18224023 | |
+| Rezky Muhammad Hafiz Batubara | 18224033 | |
+| Belva Charissa Putri Have | 18224051 | |
+| Sherry Eunike | 18224075 | |

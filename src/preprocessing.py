@@ -368,6 +368,8 @@ class MDLPDiscretizer(Step):
     # Supervised binning: split a numeric column where the information gain is highest (as in a
     # decision tree), repeat on both halves, and stop once the gain is too small to be worth an
     # extra bin under the Minimum Description Length rule.
+    # Source: U. M. Fayyad and K. B. Irani, "Multi-Interval Discretization of Continuous-Valued
+    # Attributes for Classification Learning", Proc. IJCAI, 1993, pp. 1022-1027
     def __init__(self, columns):
         self.columns = columns
 
@@ -413,6 +415,8 @@ def forward_select(model_class, X_tr, y_tr, X_va, y_va, min_gain=0.001):
     # Naive Bayes counts two similar attributes as two separate pieces of evidence, so adding
     # every attribute makes it overconfident. Greedy forward selection keeps only the ones that
     # help, and stops once the validation AUC improves by less than min_gain.
+    # Source: P. Langley and S. Sage, "Induction of Selective Bayesian Classifiers", Proc. UAI,
+    # 1994, pp. 399-406
     selected, best = [], 0.0
     while True:
         scores = {}

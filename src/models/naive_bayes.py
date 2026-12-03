@@ -48,6 +48,8 @@ class NaiveBayes(BaseModel):
         class_totals = counts.sum(axis=1, keepdims=True)    # freq(v_j) among the known values
         # Laplace smoothing: (freq(a_i, v_j) + alpha) / (freq(v_j) + alpha * K), so a value never seen
         # with a class does not make the whole product 0.
+        # Source: T. M. Mitchell, "Machine Learning", McGraw-Hill, 1997, Section 6.9.1.1
+        # (m-estimate; alpha = 1 with a uniform prior gives Laplace smoothing)
         denominator = class_totals + self.alpha * len(seen_values)
         with np.errstate(divide='ignore'):
             log_p = np.log((counts + self.alpha) / denominator)
@@ -57,12 +59,16 @@ class NaiveBayes(BaseModel):
 
     def _fit_numeric(self, name, values, labels, n_classes):
         # numeric attribute: normal density with a mean and variance per class.
+        # Source: G. H. John and P. Langley, "Estimating Continuous Distributions in Bayesian
+        # Classifiers", Proc. UAI, 1995
         self.mean_[name] = np.array([np.nanmean(values[labels == c]) for c in range(n_classes)])
         self.var_[name] = np.array([np.nanvar(values[labels == c]) for c in range(n_classes)])
 
     def joint_log_likelihood(self, X):
         # log P(v_j) + sum_i log P(a_i | v_j); a sum of logs instead of a product of
         # probabilities, because the product of many small numbers underflows to 0
+        # Source: C. D. Manning, P. Raghavan and H. Schütze, "Introduction to Information Retrieval",
+        # Cambridge University Press, 2008, Section 13.2
         names, columns, missing = split_columns(X, names=self.feature_names_)
         scores = np.tile(self.class_log_prior_, (len(columns[0]), 1))
         for values, is_missing, name, is_cat in zip(columns, missing, names, self.is_categorical_):

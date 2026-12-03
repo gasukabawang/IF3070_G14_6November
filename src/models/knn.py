@@ -3,18 +3,21 @@ import numpy as np
 from .base import BaseModel, to_float_matrix
 
 class KNN(BaseModel):
-    def __init__(self, k=5, metric='euclidean', p=2, batch_size=64):
+    def __init__(self, k=5, metric='euclidean', p=2, batch_size=64, weights='uniform'):
         if k < 1:
             raise ValueError('k must be >= 1')
         if metric not in ('euclidean', 'manhattan', 'minkowski'):
             raise ValueError("metric must be 'euclidean', 'manhattan', or 'minkowski'")
         if metric == 'minkowski' and p < 1:
             raise ValueError('p must be >= 1 for minkowski distance')
+        if weights not in ('uniform', 'distance'):
+            raise ValueError("weights must be 'uniform' or 'distance'")
 
         self.k = int(k)
         self.metric = metric
         self.p = float(p)
         self.batch_size = int(batch_size)
+        self.weights = weights    # 'uniform' = every neighbour has one vote, 'distance' = vote 1 / distance
 
     def fit(self, X, y): # X adalah fitur/input sampel, y adalah label dari sampel di X 
         X_arr = to_float_matrix(X)
@@ -57,9 +60,22 @@ class KNN(BaseModel):
         return dists, indices
 
     def predict_proba(self, X):
-        _, indices = self.kneighbors(X)
+        dists, indices = self.kneighbors(X)
         neighbor_y = self._y_idx_[indices]
         probs = np.zeros((len(indices), len(self.classes_)), dtype=np.float64)
+        # weighted vote, a closer neighbour counts more (weight 1 / distance). A query with a
+        # neighbour at distance 0 only counts those neighbours, so there is no division by zero.
+        # Sources: S. A. Dudani, "The Distance-Weighted k-Nearest-Neighbor Rule", IEEE Transactions on
+        # Systems, Man, and Cybernetics, SMC-6(4), 1976, pp. 325-327 (the distance-weighted vote);
+        # P. Cunningham and S. J. Delany, "k-Nearest Neighbour Classifiers: 2nd Edition",
+        # arXiv:2004.04523, 2020 (the 1 / distance weight, also used by scikit-learn weights='distance').
+        if self.weights == 'distance':
+            exact = dists == 0
+            with np.errstate(divide='ignore'):
+                vote = np.where(exact.any(axis=1, keepdims=True), exact.astype(float), 1.0 / dists)
+            for cls_idx in range(len(self.classes_)):
+                probs[:, cls_idx] = np.sum(vote * (neighbor_y == cls_idx), axis=1)
+            return probs / probs.sum(axis=1, keepdims=True)
         for cls_idx in range(len(self.classes_)):
             probs[:, cls_idx] = np.mean(neighbor_y == cls_idx, axis=1)
         return probs

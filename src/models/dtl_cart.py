@@ -166,6 +166,9 @@ class CARTDecisionTree(BaseModel):
         zero_counts = np.zeros_like(total)
         cumulative_counts = np.vstack((zero_counts, np.cumsum(row_counts, axis=0)))
         cuts = np.flatnonzero(sorted_values[:-1] < sorted_values[1:]) + 1
+        # missing values go to the side with the larger Gini decrease, a default direction learned
+        # per split. Source: T. Chen and C. Guestrin, "XGBoost: A Scalable Tree Boosting System",
+        # Proc. KDD, 2016, Section 3.4 (sparsity-aware split finding)
         missing_routes = [zero_counts]
         if missing.any():
             cuts = np.append(cuts, 0)
@@ -230,6 +233,8 @@ class CARTDecisionTree(BaseModel):
         if has_missing:
             yield None, True
 
+    # with two classes, sorting the categories by their share of the positive class and cutting only
+    # between neighbours finds the best Gini split without trying every subset (Breiman et al., 1984)
     def ordered_category_splits(self, feature_values, missing, y, positive_class):
         """Try cuts between categories sorted by their positive-class proportions."""
         counts = {}
@@ -289,6 +294,9 @@ class CARTDecisionTree(BaseModel):
             return value in threshold
         return value <= threshold
 
+    # Source: L. Breiman, J. H. Friedman, R. A. Olshen and C. J. Stone, "Classification and
+    # Regression Trees", Wadsworth, 1984 (binary splits chosen by the largest Gini impurity decrease);
+    # see also GeeksforGeeks, "CART (Classification And Regression Tree) in Machine Learning"
     def gini_gain(self, parent_y, left_y, right_y):
         """Subtract the sample-weighted impurity of both children from the parent's Gini impurity."""
         left_weight = len(left_y) / len(parent_y)
