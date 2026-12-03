@@ -68,8 +68,8 @@ Each notebook finds the repository root (the folder with this README), adds `src
 
 | Name | NIM | Tasks |
 |---|---|---|
-| Salma Az Zahra | 18224015 | K-Nearest Neighbors |
-| Ahmad Aditya Ar Rasyid | 18224023 | Decision Tree (CART), model comparison reports |
-| Rezky Muhammad Hafiz Batubara | 18224033 | Linear Regression, bonus parts, repository finalization |
-| Belva Charissa Putri Have | 18224051 | Data understanding, data preparation and preprocessing |
-| Sherry Eunike | 18224075 | Naive Bayes |
+| Salma Az Zahra | 18224015 | K-Nearest Neighbors (Implementation, Optimization, Reports), Kaggle |
+| Ahmad Aditya Ar Rasyid | 18224023 | Decision Tree CART (Implementation, Optimization, Reports), model comparison reports, Kaggle, audit & evaluation report |
+| Rezky Muhammad Hafiz Batubara | 18224033 | Linear Regression (Implementation, Optimization, Reports), bonus parts, repository finalization, Kaggle |
+| Belva Charissa Putri Have | 18224051 | Data understanding, data preparation and preprocessing (Implementation & Reports), Kaggle |
+| Sherry Eunike | 18224075 | Naive Bayes (Implementation, Optimization, Reports), Kaggle |
