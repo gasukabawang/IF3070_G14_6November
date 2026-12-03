@@ -3,6 +3,7 @@
 from decimal import Decimal
 
 import numpy as np
+import pandas as pd
 
 from .base import BaseModel
 
@@ -14,14 +15,12 @@ class Node:
         class_counts=None, depth=0,
     ):
         """Store a split rule and its children, or the predicted class for a leaf."""
-
         self.feature_idx = feature_idx
         self.threshold = threshold
         self.gini_gain = gini_gain
         self.left = left
         self.right = right
         self.missing_go_left = missing_go_left
-
         self.value = value
         self.class_counts = class_counts
         self.depth = depth
@@ -44,60 +43,77 @@ class CARTDecisionTree(BaseModel):
         self, min_samples_split=2, max_depth=2, categorical_features=(), min_samples_leaf=1,
     ):
         """Set tree growth limits and mark any categorical feature indices."""
-
         self.min_samples_split = min_samples_split
         self.max_depth = max_depth
         self.categorical_features = set(categorical_features)
         self.min_samples_leaf = min_samples_leaf
 
+    def fit(self, X, y):
+        """Assemble training rows with Pandas, then grow the tree with NumPy."""
+        if not isinstance(X, pd.DataFrame):
+            X = np.asarray(X, dtype=object)
+        labels = np.asarray(y, dtype=object).reshape(-1)
+
+        if X.ndim != 2 or not len(labels) or len(X) != len(labels):
+            raise ValueError("X must be a matrix with one target label per training row.")
+        if any(self.is_missing(label) for label in labels):
+            raise ValueError("All training target labels must be present.")
+        if self.min_samples_split < 2 or self.min_samples_leaf < 1:
+            raise ValueError("min_samples_split must be at least 2 and min_samples_leaf at least 1.")
+
+        dataset = pd.DataFrame(X)
+        self.feature_names_ = list(dataset.columns)
+        self.classes_ = np.unique(labels)
+        n_features = dataset.shape[1]
+        self.feature_importances_ = np.zeros(n_features)
+        dataset = dataset.set_axis(range(n_features), axis=1)
+        dataset[n_features] = labels
+        self.root = self.build_tree(dataset.to_numpy(dtype=object, na_value=np.nan))
+
+        total_gain = self.feature_importances_.sum()
+        if total_gain > 0:
+            self.feature_importances_ /= total_gain
+        return self
+
     def build_tree(self, dataset, curr_depth=0):
-        """Grow the tree recursively from the rows at this node.
-
-        Return a majority-class leaf when a stopping condition is met. Allow valid
-        zero-gain splits so the tree can learn patterns such as XOR.
-        """
-        X, y = dataset[:, :-1], dataset[:, -1]
-        n_samples, n_features = X.shape
-
+        """Find a split and grow both branches, or return a majority-class leaf."""
+        n_samples, n_columns = dataset.shape
         counts = {}
-        for label in y:
+        for label in dataset[:, -1]:
             counts[label] = counts.get(label, 0) + 1
-        leaf_value = max(counts, key=counts.get)
         class_counts = np.array([counts.get(label, 0) for label in self.classes_])
 
-        if (
-            len(counts) == 1
-            or (self.max_depth is not None and curr_depth >= self.max_depth)
-            or n_samples < max(self.min_samples_split, 2 * self.min_samples_leaf)
-        ):
-            return Node(value=leaf_value, class_counts=class_counts, depth=curr_depth)
-
-        best_split = self.best_split(dataset, n_features)
+        is_pure = len(counts) == 1
+        depth_limit_reached = self.max_depth is not None and curr_depth >= self.max_depth
+        enough_samples = n_samples >= max(self.min_samples_split, 2 * self.min_samples_leaf)
+        best_split = None
+        if not is_pure and not depth_limit_reached and enough_samples:
+            best_split = self.best_split(dataset, n_columns - 1)
         if best_split is None:
-            return Node(value=leaf_value, class_counts=class_counts, depth=curr_depth)
+            return Node(value=max(counts, key=counts.get), class_counts=class_counts, depth=curr_depth)
 
-        self.feature_importances_[best_split["feature_idx"]] += n_samples * best_split["gini_gain"]
+        feature_idx = best_split["feature_idx"]
+        gini_gain = best_split["gini_gain"]
+        self.feature_importances_[feature_idx] += n_samples * gini_gain
 
-        left_node = self.build_tree(best_split["left_dataset"], curr_depth + 1)
-        right_node = self.build_tree(best_split["right_dataset"], curr_depth + 1)
         return Node(
-            best_split["feature_idx"],
-            best_split["threshold"],
-            best_split["gini_gain"],
-            left_node,
-            right_node,
+            feature_idx=feature_idx,
+            threshold=best_split["threshold"],
+            gini_gain=gini_gain,
+            left=self.build_tree(best_split["left_dataset"], curr_depth + 1),
+            right=self.build_tree(best_split["right_dataset"], curr_depth + 1),
             missing_go_left=best_split["missing_go_left"],
             class_counts=class_counts,
             depth=curr_depth,
         )
 
     def best_split(self, dataset, n_features):
-        """Find the valid split with the largest Gini decrease."""
+        """Find the best valid split, including a zero-gain split for patterns such as XOR."""
         parent_y = dataset[:, -1]
         classes, labels = np.unique(parent_y, return_inverse=True)
         total = np.bincount(labels, minlength=len(classes))
         positive_class = classes[1] if len(classes) == 2 else None
-        parent_gini = 1.0 - np.sum((total / len(labels)) ** 2)
+        parent_gini = self.gini_from_counts(total)
         best_split = None
 
         for feature_idx in range(n_features):
@@ -122,7 +138,7 @@ class CARTDecisionTree(BaseModel):
                         "gini_gain": gain,
                         "missing_go_left": missing_go_left,
                     }
-                    has_missing = bool(missing.any())
+                    best_feature_has_missing = bool(missing.any())
 
         if best_split is None:
             return None
@@ -130,127 +146,92 @@ class CARTDecisionTree(BaseModel):
         left, right = self.split(
             dataset, best_split["feature_idx"], best_split["threshold"], best_split["missing_go_left"]
         )
-        best_split["left_dataset"] = left
-        best_split["right_dataset"] = right
-        if not has_missing:
+        if not best_feature_has_missing:
             best_split["missing_go_left"] = len(left) >= len(right)
+        best_split.update(left_dataset=left, right_dataset=right)
         return best_split
 
     def numeric_split_candidates(self, values, missing, labels, total, parent_gini):
-        """Score numeric boundaries from cumulative class counts and yield the best one."""
-        known = values[~missing]
-        order = np.argsort(known)
-        known = known[order]
-        cuts = np.flatnonzero(known[:-1] < known[1:])
-        ordered_labels = labels[~missing][order]
-        counts = np.zeros((len(known), len(total)), dtype=int)
-        counts[np.arange(len(known)), ordered_labels] = 1
-        left = np.cumsum(counts, axis=0)[cuts]
+        """Try midpoints between distinct values and yield the best valid split.
 
-        has_missing = bool(missing.any())
-        directions = 2 if has_missing else 1
-        if has_missing:
-            unknown = np.bincount(labels[missing], minlength=len(total))
-            left = np.stack((left, left + unknown), axis=1).reshape(-1, len(total))
-            left = np.vstack((left, unknown))
+        Each cut is the number of known values on the left. Cut zero tests a
+        branch containing only missing values.
+        """
+        known_values = values[~missing]
+        order = np.argsort(known_values)
+        sorted_values = known_values[order]
+        sorted_labels = labels[~missing][order]
 
-        right = total - left
-        n_left, n_right = left.sum(axis=1), right.sum(axis=1)
-        valid = (n_left >= self.min_samples_leaf) & (n_right >= self.min_samples_leaf)
+        row_counts = sorted_labels[:, None] == np.arange(len(total))
+        zero_counts = np.zeros_like(total)
+        cumulative_counts = np.vstack((zero_counts, np.cumsum(row_counts, axis=0)))
+        cuts = np.flatnonzero(sorted_values[:-1] < sorted_values[1:]) + 1
+        missing_routes = [zero_counts]
+        if missing.any():
+            cuts = np.append(cuts, 0)
+            missing_routes.append(np.bincount(labels[missing], minlength=len(total)))
+
+        left_counts = cumulative_counts[cuts, None, :] + np.array(missing_routes)
+        right_counts = total - left_counts
+        n_left = left_counts.sum(axis=-1)
+        n_right = right_counts.sum(axis=-1)
+        valid = np.minimum(n_left, n_right) >= self.min_samples_leaf
         if not valid.any():
             return
 
-        indices = np.flatnonzero(valid)
-        n_left, n_right = n_left[valid], n_right[valid]
-        gini_left = 1.0 - np.sum((left[valid] / n_left[:, None]) ** 2, axis=1)
-        gini_right = 1.0 - np.sum((right[valid] / n_right[:, None]) ** 2, axis=1)
-        gains = np.maximum(0.0, parent_gini - (
-            (n_left / len(labels)) * gini_left + (n_right / len(labels)) * gini_right
-        ))
-        best = int(np.argmax(gains))
-        index = indices[best]
-        if index == len(cuts) * directions:
-            yield None, True, gains[best]
-        else:
-            cut = cuts[index // directions]
-            threshold = self.midpoint(known[cut], known[cut + 1])
-            yield threshold, bool(index % directions), gains[best]
+        gini_left = self.gini_from_counts(left_counts[valid])
+        gini_right = self.gini_from_counts(right_counts[valid])
+        left_weight = n_left[valid] / len(labels)
+        right_weight = n_right[valid] / len(labels)
+        weighted_gini = left_weight * gini_left + right_weight * gini_right
+        gains = np.maximum(0.0, parent_gini - weighted_gini)
+
+        cut_indices, routes = np.nonzero(valid)
+        best = gains.argmax()
+        cut = cuts[cut_indices[best]]
+        threshold = self.midpoint(sorted_values[cut - 1], sorted_values[cut]) if cut else None
+        yield threshold, bool(routes[best]), gains[best]
 
     def categorical_split_candidates(self, dataset, feature_idx, values, missing, y, positive_class):
         """Score category groups and skip candidates with too few rows in either child."""
-        for threshold, missing_go_left in self.split_candidates(
-            values, feature_idx, missing, y, positive_class
-        ):
+        for threshold, missing_go_left in self.category_split_rules(values, missing, y, positive_class):
             left, right = self.split(dataset, feature_idx, threshold, missing_go_left)
             if min(len(left), len(right)) >= self.min_samples_leaf:
                 yield threshold, missing_go_left, self.gini_gain(y, left[:, -1], right[:, -1])
 
     def split(self, dataset, feature_idx, threshold, missing_go_left=False):
         """Partition dataset rows into left and right children using the split rule."""
-        left_mask = np.array(
-            [
-                self.goes_left(value, threshold, missing_go_left)
-                for value in dataset[:, feature_idx]
-            ],
-            dtype=bool,
-        )
+        goes_left = [self.goes_left(value, threshold, missing_go_left) for value in dataset[:, feature_idx]]
+        left_mask = np.array(goes_left, dtype=bool)
         return dataset[left_mask], dataset[~left_mask]
 
-    def split_candidates(self, feature_values, feature_idx, missing, y, positive_class):
-        """Yield split candidates and their routing for missing values.
-
-        Use midpoints for numeric features and category groups for categorical features.
-        A threshold of None represents a split on whether the feature is missing.
-        """
-        known_values = feature_values[~missing]
-        if not len(known_values):
-            return
-
-        if self.is_numeric_feature(known_values, feature_idx):
-            unique_values = np.unique(known_values)
-            thresholds = [
-                self.midpoint(lower, upper)
-                for lower, upper in zip(unique_values[:-1], unique_values[1:])
-            ]
-        elif positive_class is not None and self.min_samples_leaf == 1:
+    def category_split_rules(self, feature_values, missing, y, positive_class):
+        """Yield category groups and possible routes for missing values."""
+        if positive_class is not None and self.min_samples_leaf == 1:
             yield from self.ordered_category_splits(feature_values, missing, y, positive_class)
             return
-        else:
-            categories = list(dict.fromkeys(known_values))
-            thresholds = self.category_groups(categories)
 
-        has_missing = bool(missing.any())
-        missing_directions = (False, True) if has_missing else (False,)
-        for threshold in thresholds:
-            for missing_go_left in missing_directions:
-                yield threshold, missing_go_left
+        categories = list(dict.fromkeys(feature_values[~missing]))
+        has_missing = missing.any()
 
+        def add_categories(group, start, remaining):
+            """Keep the first category on the left and each group size unique."""
+            if remaining == 0:
+                yield frozenset(group)
+                return
+            for index in range(start, len(categories) - remaining + 1):
+                yield from add_categories((*group, categories[index]), index + 1, remaining - 1)
+
+        for extra in range(len(categories) - 1):
+            for group in add_categories((categories[0],), 1, extra):
+                yield group, False
+                if has_missing:
+                    yield group, True
         if has_missing:
             yield None, True
 
-    def is_numeric_feature(self, known_values, feature_idx):
-        """Check whether the non-missing values can be compared to a numeric threshold."""
-        numeric = all(
-            isinstance(value, (int, float, np.integer, np.floating))
-            and not isinstance(value, (bool, np.bool_))
-            for value in known_values
-        )
-        return feature_idx not in self.categorical_features and (
-            numeric or all(isinstance(value, Decimal) for value in known_values)
-        )
-
-    @staticmethod
-    def midpoint(lower, upper):
-        """Find a midpoint and keep the cut valid if floating-point rounding reaches an endpoint."""
-        threshold = lower / 2 + upper / 2
-        return threshold if lower <= threshold < upper else lower
-
     def ordered_category_splits(self, feature_values, missing, y, positive_class):
-        """Generate categorical splits for a node with two classes.
-
-        Order groups by their positive-class proportions and try cuts between adjacent
-        groups. Count missing values as their own group.
-        """
+        """Try cuts between categories sorted by their positive-class proportions."""
         counts = {}
         for value, is_missing, label in zip(feature_values, missing, y):
             category = None if is_missing else value
@@ -268,36 +249,35 @@ class CARTDecisionTree(BaseModel):
         for group in ordered[:-1]:
             left_groups.add(group)
             groups = left_groups if first_category in left_groups else all_groups - left_groups
-            threshold = frozenset(groups & known_categories)
+            threshold = frozenset(groups - {None})
             if threshold == known_categories:
                 yield None, True
             else:
                 yield threshold, None in groups
 
-    def category_groups(self, categories):
-        """Generate each distinct binary partition of the categories once."""
-        def choose(group, start, remaining):
-            """Recursively add categories until the group reaches the requested size."""
-            if remaining == 0:
-                yield frozenset(group)
-                return
+    def is_numeric_feature(self, known_values, feature_idx):
+        """Identify numeric columns, excluding categorical codes and booleans."""
+        if feature_idx in self.categorical_features:
+            return False
+        if all(isinstance(value, Decimal) for value in known_values):
+            return True
+        return all(
+            isinstance(value, (int, float, np.integer, np.floating))
+            and not isinstance(value, (bool, np.bool_))
+            for value in known_values
+        )
 
-            stop = len(categories) - remaining + 1
-            for i in range(start, stop):
-                yield from choose((*group, categories[i]), i + 1, remaining - 1)
-
-        for extra in range(len(categories) - 1):
-            yield from choose((categories[0],), 1, extra)
+    @staticmethod
+    def midpoint(lower, upper):
+        """Find a midpoint, falling back to the lower value if rounding crosses the cut."""
+        threshold = lower / 2 + upper / 2
+        return threshold if lower <= threshold < upper else lower
 
     def is_missing(self, value):
-        """Check whether a feature value is None, NaN, or NaT."""
-        if value is None:
-            return True
+        """Check whether a feature value is missing."""
         if isinstance(value, Decimal):
             return value.is_nan()
-        if isinstance(value, (np.datetime64, np.timedelta64)):
-            return np.isnat(value)
-        return isinstance(value, (float, np.floating)) and np.isnan(value)
+        return pd.isna(value)
 
     def goes_left(self, value, threshold, missing_go_left):
         """Decide whether a feature value follows the left branch of a split."""
@@ -320,30 +300,13 @@ class CARTDecisionTree(BaseModel):
     def gini(self, y):
         """Compute one minus the sum of the squared class proportions."""
         _, counts = np.unique(y, return_counts=True)
-        probabilities = counts / len(y)
-        return 1.0 - np.sum(probabilities ** 2)
+        return self.gini_from_counts(counts)
 
-    def fit(self, X, y):
-        """Grow the tree and store its root and training feature names."""
-        features = X.to_numpy(dtype=object, na_value=np.nan) if hasattr(X, "to_numpy") else np.asarray(X, dtype=object)
-        if hasattr(y, "to_numpy"):
-            y = y.to_numpy(dtype=object, na_value=np.nan)
-        labels = np.asarray(y, dtype=object).reshape(-1)
-        if features.ndim != 2 or not len(labels) or len(features) != len(labels):
-            raise ValueError("X must be a matrix with one target label per training row.")
-        if any(self.is_missing(label) for label in labels):
-            raise ValueError("All training target labels must be present.")
-        if self.min_samples_split < 2 or self.min_samples_leaf < 1:
-            raise ValueError("min_samples_split must be at least 2 and min_samples_leaf at least 1.")
-
-        self.feature_names_ = list(X.columns) if hasattr(X, "columns") else list(range(features.shape[1]))
-        self.classes_ = np.unique(labels)
-        self.feature_importances_ = np.zeros(features.shape[1])
-        self.root = self.build_tree(np.column_stack((features, labels)))
-        total_gain = self.feature_importances_.sum()
-        if total_gain > 0:
-            self.feature_importances_ /= total_gain
-        return self
+    @staticmethod
+    def gini_from_counts(counts):
+        """Compute Gini for one node or for several candidate branches."""
+        probabilities = counts / counts.sum(axis=-1, keepdims=True)
+        return 1.0 - np.sum(probabilities ** 2, axis=-1)
 
     def input_rows(self, X):
         """Read prediction rows in the feature order used when fitting."""
@@ -368,11 +331,8 @@ class CARTDecisionTree(BaseModel):
 
     def predict_proba(self, X):
         """Return class proportions at the leaf reached by each row."""
-        rows = self.input_rows(X)
-        probabilities = np.empty((len(rows), len(self.classes_)))
-        for index, row in enumerate(rows):
-            probabilities[index] = self.leaf_probability(self.find_leaf(row, self.root))
-        return probabilities
+        probabilities = [self.leaf_probability(self.find_leaf(row, self.root)) for row in self.input_rows(X)]
+        return np.array(probabilities).reshape(-1, len(self.classes_))
 
     @staticmethod
     def leaf_probability(node):
