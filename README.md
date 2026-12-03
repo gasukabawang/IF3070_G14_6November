@@ -18,7 +18,7 @@ The models in `src/models/` only use NumPy for their computations. `scikit-learn
 │   └── regression/                # train.csv, test.csv, sample_submission.csv (not in Git)
 ├── docs/                          # report (PDF)
 ├── output/
-│   ├── classification/            # submissions, saved models, tree and Naive Bayes graph images
+│   ├── classification/            # submissions, saved models, confusion matrices, tree and Naive Bayes graph images
 │   └── regression/                # submission and saved models
 ├── src/
 │   ├── models/
@@ -62,13 +62,14 @@ Each notebook finds the repository root (the folder with this README), adds `src
 | Regression submission | `output/regression/submission_regression.csv` |
 | Saved models | `output/classification/models/`, `output/regression/models/` |
 | CART tree (top 3 levels), Naive Bayes graph | `output/classification/cart_tree_top3.png`, `naive_bayes_graph.png` |
+| Confusion matrices | `output/classification/knn_confusion_matrix.png`, `cart_confusion_matrix.png`, `naive_bayes_confusion_matrix.png` |
 
 ## Team
 
 | Name | NIM | Tasks |
 |---|---|---|
-| Salma Az Zahra | 18224015 | |
-| Ahmad Aditya Ar Rasyid | 18224023 | |
-| Rezky Muhammad Hafiz Batubara | 18224033 | |
-| Belva Charissa Putri Have | 18224051 | |
-| Sherry Eunike | 18224075 | |
+| Salma Az Zahra | 18224015 | K-Nearest Neighbors |
+| Ahmad Aditya Ar Rasyid | 18224023 | Decision Tree (CART), model comparison reports |
+| Rezky Muhammad Hafiz Batubara | 18224033 | Linear Regression, bonus parts, repository finalization |
+| Belva Charissa Putri Have | 18224051 | Data understanding, data preparation and preprocessing |
+| Sherry Eunike | 18224075 | Naive Bayes |
